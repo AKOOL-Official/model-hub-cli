@@ -62,11 +62,12 @@ def read_config(path: Path | None = None) -> dict[str, str]:
         result = json.loads(data)
     except (ValueError, UnicodeError) as exc:
         raise ValueError("Invalid credential configuration JSON") from exc
+    fields = ("api_key", "base_url", "browser_base_url")
     if not isinstance(result, dict) or any(
-        not isinstance(result[key], str) for key in ("api_key", "base_url") if key in result
+        not isinstance(result[key], str) for key in fields if key in result
     ):
         raise ValueError("Invalid credential configuration fields")
-    return {key: result[key] for key in ("api_key", "base_url") if key in result}
+    return {key: result[key] for key in fields if key in result}
 
 
 def resolve_config(*, base_url: str | None = None, path: Path | None = None) -> Configuration:
@@ -110,6 +111,7 @@ def write_config(values: dict[str, str], path: Path | None = None) -> None:
 
 def clear_credentials(path: Path | None = None) -> None:
     values = read_config(path)
-    if "api_key" in values:
-        values.pop("api_key")
+    if "api_key" in values or "browser_base_url" in values:
+        values.pop("api_key", None)
+        values.pop("browser_base_url", None)
         write_config(values, path)

@@ -117,7 +117,8 @@ def test_task_only_no_model_discovery(monkeypatch, capsys):
     assert called == ["/api/v1/client/capabilities", "/api/v1/run/x"]
 
 
-def test_browser_loopback_and_keyring(monkeypatch, tmp_path):
+@pytest.mark.parametrize("use_env", [True, False])
+def test_browser_loopback_and_keyring(monkeypatch, tmp_path, capsys, use_env):
     import base64
     import hashlib
     from threading import Thread
@@ -139,7 +140,11 @@ def test_browser_loopback_and_keyring(monkeypatch, tmp_path):
     root = "https://test.invalid/api/v1"
     threads = []
     received = {}
-    monkeypatch.setattr(browser_auth, "config_path", lambda: tmp_path / "config.json")
+    for name in (keys.ENV, "AKOOL_MODELHUB_BASE_URL", "AKOOL_MODELHUB_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(config, "config_path", lambda: tmp_path / "config.json")
+    monkeypatch.setattr(browser_auth, "config_path", config.config_path)
+    config.write_config({"api_key": "sk-previous", "base_url": "https://other.invalid/api/v1"})
     monkeypatch.setattr(browser_auth, "store", lambda: keyring)
 
     def post(issuer, path, **kwargs):
@@ -176,9 +181,34 @@ def test_browser_loopback_and_keyring(monkeypatch, tmp_path):
 
     monkeypatch.setattr(browser_auth, "post", post)
     monkeypatch.setattr(browser_auth.webbrowser, "open", browser)
-    assert browser_auth.login(root)["authenticated"]
+    if use_env:
+        monkeypatch.setenv("AKOOL_MODELHUB_BASE_URL", "https://test.invalid")
+        assert main.main(["login"]) == 0
+    else:
+        assert main.main(["login", "--base-url", "https://test.invalid", "--json"]) == 0
+    monkeypatch.delenv("AKOOL_MODELHUB_BASE_URL", raising=False)
+    out = capsys.readouterr().out
+    assert root in out and "ma-test" not in out
+    assert config.read_config() == {
+        "api_key": "sk-previous",
+        "base_url": "https://other.invalid/api/v1",
+        "browser_base_url": root,
+    }
+    assert "ma-test" not in config.config_path().read_text()
+    assert "mr-test" not in config.config_path().read_text()
+
+    async def handle(_, method, path, **kwargs):
+        assert str(_.base_url) == root + "/"
+        assert path == "client/connection"
+        assert kwargs["headers"]["Authorization"] == "Bearer ma-test"
+        return httpx.Response(200, json={"user_uuid": "user1"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "request", handle)
+    assert main.main(["status", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["credential_source"] == "browser"
     threads[0].join()
     assert browser_auth.session_token(root) == "ma-test"
     assert "ma-test" not in browser_auth.marker(root).read_text()
-    browser_auth.session_token(root, logout=True)
+    assert main.main(["logout", "--json"]) == 0
+    assert "browser_base_url" not in config.read_config()
     assert keyring.saved is None and not browser_auth.marker(root).exists()

@@ -97,14 +97,15 @@ def build_parser() -> Parser:
     commands = parser.add_subparsers(dest="command", required=True, parser_class=Parser)
     parser.command_parsers = commands.choices
     for name, help_text in (
-        ("login", "Validate and save your Model Hub API key (interactive, no generation)"),
+        ("login", "Sign in through your browser or use --api-key for a business key"),
         ("logout", "Remove the locally stored Model Hub key; keep the API root"),
         ("status", "Verify credentials and API connectivity without generating media"),
     ):
         commands.add_parser(name, help=help_text, parents=[common])
     login_parser = commands.choices["login"]
-    login_parser.add_argument("--browser", action="store_true")
-    login_parser.add_argument("--manage-keys", action="store_true")
+    login_parser.add_argument(
+        "--api-key", action="store_true", help="Prompt privately for a business API key"
+    )
     keys.register(commands, common)
     upgrade = commands.add_parser(
         "upgrade",
@@ -259,7 +260,7 @@ def task_output(task, model_id: str | None = None) -> dict:
     return data
 
 
-async def login(args, operation: Operation) -> dict:
+async def login_with_key(args, operation: Operation) -> dict:
     if not sys.stdin.isatty():
         raise UsageError("login requires an interactive terminal; use AKOOL_MODELHUB_API_KEY in CI")
     saved = read_config()
@@ -298,11 +299,14 @@ async def execute(args, operation: Operation) -> tuple[dict, int]:
 
         return await asyncio.to_thread(upgrade_binary, version=args.target_version), 0
     if args.command == "login":
-        if args.browser or args.manage_keys:
-            if not (args.browser and args.manage_keys):
-                raise UsageError("Use login --browser --manage-keys")
-            return await asyncio.to_thread(browser_auth.login, keys.root_for(args)), 0
-        return await login(args, operation), 0
+        if args.api_key:
+            return await login_with_key(args, operation), 0
+        saved = read_config()
+        root = keys.root_for(args)
+        result = await asyncio.to_thread(browser_auth.login, root)
+        # Keep any saved business key paired with its own gateway.
+        write_config({**saved, "browser_base_url": root})
+        return result, 0
     if args.command == "logout":
         await asyncio.to_thread(browser_auth.session_token, keys.root_for(args), logout=True)
         clear_credentials()

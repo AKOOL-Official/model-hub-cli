@@ -84,7 +84,7 @@ registry yet; use the standalone installer for the simplest setup.
 
 ## Manage keys from scripts
 
-For browser authorization, run `akool-mh login --browser --manage-keys`
+For browser authorization, run `akool-mh login`
 once per device. Sign in on the authorization page and approve the connection. The CLI uses
 the operating system keyring for session credentials. In CI, inject the single account
 management credential as `AKOOL_MODELHUB_MANAGE_API_KEY` from your secret store. For a custom
@@ -137,10 +137,15 @@ provided environment variables remain under the caller's control.
 
 ### 1. Log in
 
-Create a **Model Hub API Key** in your account, then run:
+Run `akool-mh login` to open the account authorization page. Approve access to all
+business keys and the account balance. Use `akool-mh keys list` and
+`akool-mh keys use UUID` to select a business key. A new account can create one
+directly with `akool-mh keys create --name render --use`.
+
+To sign in with an existing business key instead, use the private terminal prompt.
 
 ```bash
-akool-mh login
+akool-mh login --api-key
 ```
 
 **Example interaction** — key entry is hidden:
@@ -155,7 +160,7 @@ Model Hub API key:
 }
 ```
 
-`login` validates the key before saving it. Only the API key is required. The default
+`login --api-key` validates the business key before saving it. The default
 base URL is `https://maas.akool.com`; the CLI appends `/api/v1` automatically and reports
 the resolved API root in its output. Main-site AKOOL Client ID / Client Secret credentials
 are separate.
@@ -184,7 +189,7 @@ akool-mh login --base-url https://maas-fat.akool.io
 akool-mh status
 ```
 
-Enter the FAT API key at the hidden prompt. The CLI resolves the address to
+Approve the connection on the FAT site. The CLI resolves the address to
 `https://maas-fat.akool.io/api/v1`. In v0.2.1+, domain-only URLs, gateway prefixes such
 as `https://landing-fat.akool.io/interface/maas-backend`, and complete API roots ending
 in `/api/v1` all work; the suffix is never added twice. The base URL is saved after a
@@ -676,7 +681,8 @@ Correct the option to `--duration`. To check valid fields and choices, use
 
 Base URL priority: explicit flag → `AKOOL_MODELHUB_BASE_URL` → saved configuration →
 `https://maas.akool.com`. The CLI resolves the API root by appending `/api/v1` once. The environment API key overrides the locally saved key.
-Local login uses `~/.akool/modelhub/config.json`, separate from the main AKOOL CLI's
+Browser session tokens stay in the system keyring. Local settings and any manually entered
+business key use `~/.akool/modelhub/config.json`, separate from the main AKOOL CLI's
 `~/.akool/config.json`. Keep credentials out of prompts, input JSON and issue reports.
 
 Media inputs must be server-accessible HTTPS URLs. Local paths and `@file` do not upload files.
