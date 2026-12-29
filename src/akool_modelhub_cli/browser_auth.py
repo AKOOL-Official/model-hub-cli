@@ -30,7 +30,9 @@ def store():
             return keyring
     except (ImportError, RuntimeError):
         pass
-    raise ValueError("No system keyring available. Use AKOOL_MODELHUB_MANAGE_API_KEY in CI")
+    raise ValueError(
+        "No system keyring available. Set AKOOL_MODELHUB_MANAGE_API_KEY or use login --api-key"
+    )
 
 
 def save(root, client_id, payload):
@@ -58,7 +60,7 @@ def post(issuer, path, **kwargs):
         reply.raise_for_status()
         return reply.json() if reply.content else {}
     except (httpx.HTTPError, ValueError):
-        raise ValueError("Authorization failed. Run login --browser --manage-keys again") from None
+        raise ValueError("Authorization failed. Run akool-mh login again") from None
 
 
 def session_token(root, *, logout=False):

@@ -10,7 +10,14 @@ from uuid import uuid4
 import httpx
 
 from . import browser_auth
-from .config import DEFAULT_BASE_URL, Configuration, config_path, validate_base_url, write_config
+from .config import (
+    DEFAULT_BASE_URL,
+    Configuration,
+    config_path,
+    read_config,
+    validate_base_url,
+    write_config,
+)
 from .inputs import UsageError
 
 ENV = "AKOOL_MODELHUB_MANAGE_API_KEY"
@@ -63,8 +70,10 @@ def register(commands, common):
 
 
 def root_for(args):
-    trusted = validate_base_url(os.getenv("AKOOL_MODELHUB_BASE_URL") or DEFAULT_BASE_URL)
-    return validate_base_url(args.base_url or trusted)
+    root = args.base_url or os.getenv("AKOOL_MODELHUB_BASE_URL")
+    if not root and ENV not in os.environ:
+        root = read_config().get("browser_base_url")
+    return validate_base_url(root or DEFAULT_BASE_URL)
 
 
 def credential(args):
@@ -76,6 +85,10 @@ def credential(args):
         if not re.fullmatch(r"mk-[a-zA-Z0-9_-]+", token):
             raise UsageError("Invalid management credential")
         return Configuration(token, root, "management_environment")
+    if args.command not in ("keys", "balance") and not args.base_url:
+        saved = read_config()
+        if saved.get("api_key") and not saved.get("browser_base_url"):
+            return None
     token = browser_auth.session_token(root)
     return Configuration(token, root, "browser") if token else None
 
@@ -182,7 +195,7 @@ async def create(cfg, args):
 
 async def execute(cfg, args):
     if not cfg:
-        raise UsageError("Set AKOOL_MODELHUB_MANAGE_API_KEY or use login --browser --manage-keys")
+        raise UsageError("Set AKOOL_MODELHUB_MANAGE_API_KEY or run akool-mh login")
     if args.command == "status":
         return {
             **await request(cfg, "GET", "client/connection"),

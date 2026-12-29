@@ -243,7 +243,7 @@ def test_login_verifies_before_writing_and_logout_preserves_base(
 ):
     monkeypatch.setattr(cli.sys, "stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr(cli.getpass, "getpass", lambda *args, **kwargs: "sk-new-secret")
-    assert cli.main(["login", "--json"]) == 0
+    assert cli.main(["login", "--api-key", "--json"]) == 0
     out = capsys.readouterr().out
     assert "sk-new-secret" not in out
     assert json.loads(cli_env.read_text())["api_key"] == "sk-new-secret"
@@ -270,7 +270,7 @@ def test_failed_login_does_not_overwrite_credentials(cli_env, monkeypatch, capsy
             ),
         ),
     )
-    assert cli.main(["login", "--json"]) == 1
+    assert cli.main(["login", "--api-key", "--json"]) == 1
     assert "sk-rejected" not in capsys.readouterr().out
     assert config.read_config()["api_key"] == "sk-preserve"
 
@@ -278,7 +278,9 @@ def test_failed_login_does_not_overwrite_credentials(cli_env, monkeypatch, capsy
 def test_login_accepts_a_bare_fat_domain(mock_api, cli_env, monkeypatch, capsys):
     monkeypatch.setattr(cli.sys, "stdin", SimpleNamespace(isatty=lambda: True))
     monkeypatch.setattr(cli.getpass, "getpass", lambda *args, **kwargs: "sk-fat-example")
-    assert cli.main(["login", "--base-url", "https://maas-fat.akool.io", "--json"]) == 0
+    assert (
+        cli.main(["login", "--api-key", "--base-url", "https://maas-fat.akool.io", "--json"]) == 0
+    )
     data = json.loads(capsys.readouterr().out)
     assert data["base_url"] == "https://maas-fat.akool.io/api/v1"
     assert mock_api[0][0].url == "https://maas-fat.akool.io/api/v1/client/capabilities"
@@ -300,7 +302,7 @@ def test_non_json_login_explains_routing_and_preserves_saved_key(cli_env, monkey
             ),
         ),
     )
-    assert cli.main(["login", "--base-url", "https://maas.akool.com", "--json"]) == 1
+    assert cli.main(["login", "--api-key", "--base-url", "https://maas.akool.com", "--json"]) == 1
     output = capsys.readouterr().out
     error = json.loads(output)["error"]
     assert error["code"] == "invalid_response"
