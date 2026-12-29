@@ -36,6 +36,8 @@ def main():
             str(ROOT / "build"),
             "--specpath",
             str(ROOT / "build"),
+            "--collect-all",
+            "keyring",
             "--collect-data",
             "jsonschema_specifications",
             "--collect-data",

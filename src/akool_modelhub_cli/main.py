@@ -23,6 +23,7 @@ from akool_modelhub_sdk.errors import (
     TaskWaitTimeoutError,
 )
 
+from akool_modelhub_cli import browser_auth, keys
 from akool_modelhub_cli.config import (
     DEFAULT_BASE_URL,
     clear_credentials,
@@ -101,6 +102,10 @@ def build_parser() -> Parser:
         ("status", "Verify credentials and API connectivity without generating media"),
     ):
         commands.add_parser(name, help=help_text, parents=[common])
+    login_parser = commands.choices["login"]
+    login_parser.add_argument("--browser", action="store_true")
+    login_parser.add_argument("--manage-keys", action="store_true")
+    keys.register(commands, common)
     upgrade = commands.add_parser(
         "upgrade",
         help="Update the standalone binary without changing credentials",
@@ -168,12 +173,16 @@ def build_parser() -> Parser:
     result.add_argument("--wait", action="store_true")
     result.add_argument("--timeout", type=float, default=600)
     history = commands.add_parser(
-        "history", help="List tasks for this account (across its keys)", parents=[common]
+        "history", help="List tasks visible to the selected key", parents=[common]
     )
     history.add_argument("--model", dest="model_id")
     history.add_argument("--status")
     history.add_argument("--limit", type=int, default=20)
     history.add_argument("--skip", type=int, default=0)
+    for name in ("models", "schema", "price", "run", "history", "result"):
+        commands.choices[name].add_argument(
+            "--key-uuid", help="Use this business key with management credentials"
+        )
     return parser
 
 
@@ -211,8 +220,12 @@ def read_input(args, *, base_only=False) -> dict[str, Any]:
 
 
 def make_client(configuration, args):
+    args.task_transport = keys.TaskTransport(configuration, getattr(args, "selected_uuid", None))
     return AsyncModelHub(
-        api_key=configuration.api_key, base_url=configuration.base_url, timeout=args.request_timeout
+        api_key=configuration.api_key,
+        base_url=configuration.base_url,
+        timeout=args.request_timeout,
+        transport=args.task_transport,
     )
 
 
@@ -285,8 +298,13 @@ async def execute(args, operation: Operation) -> tuple[dict, int]:
 
         return await asyncio.to_thread(upgrade_binary, version=args.target_version), 0
     if args.command == "login":
+        if args.browser or args.manage_keys:
+            if not (args.browser and args.manage_keys):
+                raise UsageError("Use login --browser --manage-keys")
+            return await asyncio.to_thread(browser_auth.login, keys.root_for(args)), 0
         return await login(args, operation), 0
     if args.command == "logout":
+        await asyncio.to_thread(browser_auth.session_token, keys.root_for(args), logout=True)
         clear_credentials()
         return {
             "local_credentials_removed": True,
@@ -315,7 +333,21 @@ async def execute(args, operation: Operation) -> tuple[dict, int]:
             url = urlsplit(args.webhook)
             if url.scheme != "https" or not url.hostname or url.username or url.password:
                 raise UsageError("--webhook must be an HTTPS URL without credentials")
-    configuration = resolve_config(base_url=args.base_url)
+    business_env = bool(os.getenv("AKOOL_MODELHUB_API_KEY"))
+    if business_env and getattr(args, "key_uuid", None):
+        raise UsageError("Unset AKOOL_MODELHUB_API_KEY before selecting a business key")
+    manager = None
+    if args.command in ("keys", "balance", "status") or not business_env:
+        manager = await asyncio.to_thread(keys.credential, args)
+    if args.command in ("keys", "balance") or (args.command == "status" and manager):
+        return await keys.execute(manager, args), 0
+    if manager:
+        args.selected_uuid = await keys.selected(manager, args.key_uuid)
+        configuration = manager
+    else:
+        if getattr(args, "key_uuid", None):
+            raise UsageError("--key-uuid requires a management credential")
+        configuration = resolve_config(base_url=args.base_url)
     operation.api_key = configuration.api_key
     operation.api_root = configuration.base_url
     async with make_client(configuration, args) as client:
@@ -338,6 +370,7 @@ async def execute(args, operation: Operation) -> tuple[dict, int]:
             )
             return page.model_dump(mode="json"), 0
         if args.command == "history":
+            scope = manager or (await client.capabilities()).task_read_api_key_scope
             page = await client.tasks.list(
                 model_id=args.model_id, status=args.status, limit=args.limit, skip=args.skip
             )
@@ -346,32 +379,47 @@ async def execute(args, operation: Operation) -> tuple[dict, int]:
                 "total": page.total,
                 "skip": page.skip,
                 "limit": page.limit,
-                "visibility": "account",
+                "visibility": "api_key" if scope else "account",
             }, 0
         if args.command == "schema":
             model = await client.models.get(args.model_id, refresh=True)
             schema = convert_schema(model)
             return {**schema.model_dump(mode="json"), "examples": model.examples}, 0
         if args.command in ("price", "run"):
-            schema = await client.models.schema(args.model_id, refresh=True)
-            if getattr(args, "model_help", False):
-                return help_data(
-                    args.model_id, args.command, schema.input_schema, args.reserved_inputs
-                ), 0
-            inputs.update(
-                model_inputs(
-                    getattr(args, "model_inputs", []), schema.input_schema, overridden=overrides
+            task_only = False
+            if args.command == "run" and not getattr(args, "model_help", False):
+                caps = await client.capabilities()
+                task_only = caps.task_read_api_key_scope
+                if hasattr(args, "task_transport"):
+                    args.task_transport.idempotent = (
+                        caps.run_idempotency_v1 and caps.idempotency_header == "Idempotency-Key"
+                    )
+            if task_only:
+                for name, value in getattr(args, "model_inputs", []):
+                    if name != "prompt" or value is None:
+                        raise UsageError("Task-only keys accept --input-file, --prompt or -i")
+                    inputs["prompt"] = value
+                inputs.update(overrides)
+            else:
+                schema = await client.models.schema(args.model_id, refresh=True)
+                if getattr(args, "model_help", False):
+                    return help_data(
+                        args.model_id, args.command, schema.input_schema, args.reserved_inputs
+                    ), 0
+                inputs.update(
+                    model_inputs(
+                        getattr(args, "model_inputs", []), schema.input_schema, overridden=overrides
+                    )
                 )
-            )
-            # -i is the final override, including reserved or otherwise unusual field names.
-            inputs.update(overrides)
-            validate_inputs(
-                inputs,
-                schema.input_schema,
-                command=args.command,
-                model_id=args.model_id,
-                reserved=getattr(args, "reserved_inputs", ()),
-            )
+                # -i is the final override, including reserved or otherwise unusual field names.
+                inputs.update(overrides)
+                validate_inputs(
+                    inputs,
+                    schema.input_schema,
+                    command=args.command,
+                    model_id=args.model_id,
+                    reserved=getattr(args, "reserved_inputs", ()),
+                )
             if args.command == "price":
                 price = await client.pricing.preview(args.model_id, input=inputs)
                 return {**price.model_dump(mode="json"), "binding": False}, 0
@@ -402,6 +450,7 @@ def redact(message: str, operation: Operation) -> str:
     for secret in (
         operation.api_key,
         os.getenv("AKOOL_MODELHUB_API_KEY"),
+        os.getenv(keys.ENV),
     ):
         if secret:
             message = message.replace(secret, "[REDACTED]")
