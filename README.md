@@ -84,7 +84,7 @@ registry yet; use the standalone installer for the simplest setup.
 
 ## Manage keys from scripts
 
-On a server with account management enabled, run `akool-mh login --browser --manage-keys`
+For browser authorization, run `akool-mh login --browser --manage-keys`
 once per device. Sign in on the authorization page and approve the connection. The CLI uses
 the operating system keyring for session credentials. In CI, inject the single account
 management credential as `AKOOL_MODELHUB_MANAGE_API_KEY` from your secret store. For a custom
