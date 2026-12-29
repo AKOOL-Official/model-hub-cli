@@ -82,6 +82,48 @@ registry yet; use the standalone installer for the simplest setup.
 
 </details>
 
+## Manage keys from scripts
+
+On a server with account management enabled, run `akool-mh login --browser --manage-keys`
+once per device. Sign in on the authorization page and approve the connection. The CLI uses
+the operating system keyring for session credentials. In CI, inject the single account
+management credential as `AKOOL_MODELHUB_MANAGE_API_KEY` from your secret store. For a custom
+gateway, set `AKOOL_MODELHUB_BASE_URL` in the same environment. Never pass secrets as arguments.
+
+```bash
+akool-mh status --json
+akool-mh keys options --json
+akool-mh keys create --name render --request-id provision-render-1 --non-interactive --use --json
+akool-mh keys list --skip 0 --limit 20 --json
+akool-mh balance --json
+```
+
+Use a fresh stable request ID per intended creation. Repeat the same ID and payload to recover
+the UUID after a lost response. Replays never switch the current key or deliver another secret.
+Pass `--out NEW_FILE` on the first creation only to export a business key to another service.
+The file is created exclusively with private permissions. An interrupted export may leave an
+empty file. Inspect the original key by UUID before replacing it.
+
+`keys use UUID` saves the selected UUID for this account and gateway. Concurrent jobs can pass
+`--key-uuid UUID` directly to model or task commands. `AKOOL_MODELHUB_API_KEY` selects a
+business key explicitly and takes precedence for task requests. Unset it before changing the
+selection. When only a task key is available, submit known inputs with `run MODEL --input-file
+input.json` or `--prompt` or `-i`. Schema-based flags require model discovery.
+
+Use `keys update UUID --policy-file policy.json` to change settings. The same file can be
+supplied at creation. Omitted fields remain unchanged on update. A sample policy follows.
+
+```json
+{"allowed_models":[],"allowed_ips":[],"pool_code":"default","rate_limit_per_minute":60,"monthly_quota":500,"expires_at":null}
+```
+
+`keys show UUID`, `keys rename UUID --name NAME`, `keys enable UUID`, `keys disable UUID` and
+`keys delete UUID --yes` operate on any business key in the account. Disabled and expired keys
+still occupy a slot. Deleting a key frees a slot. The default account capacity is ten keys.
+There is no lifetime creation limit. Resetting the management key invalidates existing
+management connections. `logout` revokes the locally saved browser session. Externally
+provided environment variables remain under the caller's control.
+
 ## Walkthrough
 
 > [!NOTE]
