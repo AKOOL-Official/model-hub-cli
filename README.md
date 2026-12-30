@@ -2,12 +2,12 @@
 
 # AKOOL Model Hub CLI
 
-**Discover models. Preview pricing. Run AI tasks from your terminal.**
+**Manage business keys, explore models and run AI tasks from your terminal.**
 
-[![Version: 0.2.1 preview](https://img.shields.io/badge/version-0.2.1_preview-2563eb)](#install)
+[![Version: 0.3.0 preview](https://img.shields.io/badge/version-0.3.0_preview-2563eb)](#install)
 [![License: MIT](https://img.shields.io/badge/license-MIT-16a34a)](LICENSE)
 
-[Install](#install) · [Walkthrough](#walkthrough) · [Inputs](#command-line-inputs) · [Commands](#command-reference) · [Troubleshooting](#troubleshooting)
+[Install](#install) · [Sign in and manage keys](#authorization-and-key-management) · [Walkthrough](#walkthrough) · [Inputs](#command-line-inputs) · [Commands](#command-reference) · [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -16,16 +16,22 @@ from your terminal. The standalone binary needs no Git, Python or Node.js.
 
 ## Install
 
-Run this command on **macOS or Linux**:
+This guide covers **v0.3.0**. The installer downloads the latest published
+[GitHub Release](https://github.com/AKOOL-Official/model-hub-cli/releases/latest).
+Check `akool-mh --version` before using the new commands. If it reports an older
+version, `login` still prompts for a business key and the `keys` commands are unavailable.
+For pre-release testing, use a matching build from your integration team.
+
+On **macOS or Linux**, install the latest public version with the following command.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/AKOOL-Official/model-hub-cli/main/install.sh | bash
 ```
 
-**Example output** — your installation path will differ:
+**Example after v0.3.0 is published**
 
 ```text
-Installed akool-mh 0.2.1 at /Users/alex/.local/bin/akool-mh
+Installed akool-mh 0.3.0 at /Users/alex/.local/bin/akool-mh
 ```
 
 The installer selects your platform, verifies its SHA256 checksum and installs to
@@ -35,10 +41,10 @@ The installer selects your platform, verifies its SHA256 checksum and installs t
 akool-mh --version
 ```
 
-**Output:**
+**Expected for this guide**
 
 ```text
-AKOOL Model Hub CLI 0.2.1
+AKOOL Model Hub CLI 0.3.0
 ```
 
 If the command is not found, follow the installer's PATH instructions. For the current
@@ -47,8 +53,6 @@ or `~/.bashrc` to keep it for new terminals.
 
 <details>
 <summary><strong>Platforms and installation alternatives</strong></summary>
-
-Current release: [v0.2.1](https://github.com/AKOOL-Official/model-hub-cli/releases/tag/v0.2.1).
 
 | Platform | Build and test environment |
 | --- | --- |
@@ -59,10 +63,10 @@ Current release: [v0.2.1](https://github.com/AKOOL-Official/model-hub-cli/releas
 Windows and Alpine/musl binaries are not currently provided. macOS binaries are ad-hoc
 signed, not Apple notarized.
 
-To pin a version:
+Once v0.3.0 is listed in GitHub Releases, you can pin it explicitly.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/AKOOL-Official/model-hub-cli/main/install.sh | bash -s -- --version 0.2.1
+curl -fsSL https://raw.githubusercontent.com/AKOOL-Official/model-hub-cli/main/install.sh | bash -s -- --version 0.3.0
 ```
 
 This prints the same installation message shown above. Add `--install-dir ~/.local/bin`
@@ -74,7 +78,7 @@ after `bash -s --` to choose a directory. The script needs Bash, curl and either
 same directory, run:
 
 ```bash
-python -m pip install --find-links . ./akool_modelhub_cli-0.2.1-py3-none-any.whl
+python -m pip install --find-links . ./akool_modelhub_cli-0.3.0-py3-none-any.whl
 ```
 
 Pip reports the installed packages. Neither Python package is published to a public
@@ -82,47 +86,126 @@ registry yet; use the standalone installer for the simplest setup.
 
 </details>
 
-## Manage keys from scripts
+## Authorization and key management
 
-For browser authorization, run `akool-mh login`
-once per device. Sign in on the authorization page and approve the connection. The CLI uses
-the operating system keyring for session credentials. In CI, inject the single account
-management credential as `AKOOL_MODELHUB_MANAGE_API_KEY` from your secret store. For a custom
-gateway, set `AKOOL_MODELHUB_BASE_URL` in the same environment. Never pass secrets as arguments.
+### Choose a credential
+
+| I want to… | Sign in with | What it allows |
+| --- | --- | --- |
+| Manage the account from my computer | `akool-mh login` | Approve once in the browser, then manage all business keys and read the balance. The CLI keeps session tokens in the system keyring. |
+| Provision keys from a trusted script | `AKOOL_MODELHUB_MANAGE_API_KEY` | The same account-wide access without an interactive prompt. Each account can have one active static management key. |
+| Run tasks in an application | `akool-mh login --api-key` or `AKOOL_MODELHUB_API_KEY` | A new task-only business key can submit tasks and read its own results and history. It cannot change policy, list models or read the account balance. |
+
+Keys created through the management API use task-only access. Older business keys may keep
+their existing permissions during migration. Move balance checks to `akool-mh balance` with
+management access before migrating those keys. Keep business keys in workers and reserve
+management access for trusted operators or provisioning jobs.
+
+### Get started in a browser
+
+Run the following commands on a machine with a browser and a working system keyring.
+Sign in on the authorization page and complete the email or authenticator check.
+You can start with an empty account without copying a secret.
 
 ```bash
+akool-mh login
 akool-mh status --json
-akool-mh keys options --json
-akool-mh keys create --name render --request-id provision-render-1 --non-interactive --use --json
-akool-mh keys list --skip 0 --limit 20 --json
+akool-mh keys list --json
 akool-mh balance --json
 ```
 
-Use a fresh stable request ID per intended creation. Repeat the same ID and payload to recover
-the UUID after a lost response. Replays never switch the current key or deliver another secret.
-Pass `--out NEW_FILE` on the first creation only to export a business key to another service.
-The file is created exclusively with private permissions. An interrupted export may leave an
-empty file. Inspect the original key by UUID before replacing it.
+For an existing business key, replace `KEY_UUID` with the `uuid` from the list and run
+`akool-mh keys use KEY_UUID`. To create and select a new one, run this once.
 
-`keys use UUID` saves the selected UUID for this account and gateway. Concurrent jobs can pass
-`--key-uuid UUID` directly to model or task commands. `AKOOL_MODELHUB_API_KEY` selects a
-business key explicitly and takes precedence for task requests. Unset it before changing the
-selection. When only a task key is available, submit known inputs with `run MODEL --input-file
-input.json` or `--prompt` or `-i`. Schema-based flags require model discovery.
-
-Use `keys update UUID --policy-file policy.json` to change settings. The same file can be
-supplied at creation. Omitted fields remain unchanged on update. A sample policy follows.
-
-```json
-{"allowed_models":[],"allowed_ips":[],"pool_code":"default","rate_limit_per_minute":60,"monthly_quota":500,"expires_at":null}
+```bash
+akool-mh keys create --name render --use --json
 ```
 
-`keys show UUID`, `keys rename UUID --name NAME`, `keys enable UUID`, `keys disable UUID` and
-`keys delete UUID --yes` operate on any business key in the account. Disabled and expired keys
-still occupy a slot. Deleting a key frees a slot. The default account capacity is ten keys.
-There is no lifetime creation limit. Resetting the management key invalidates existing
-management connections. `logout` revokes the locally saved browser session. Externally
-provided environment variables remain under the caller's control.
+Selection is saved per account and API root. You can now [run a model](#walkthrough).
+For a single command, use `--key-uuid KEY_UUID` instead of changing the saved selection.
+
+### Manage keys from scripts
+
+In the portal, open **API Keys** and issue the account management key. Store the value
+when it is shown. Have your secret manager inject it as `AKOOL_MODELHUB_MANAGE_API_KEY`.
+Keep secrets out of command arguments, source files and logs. For a custom deployment,
+also set `AKOOL_MODELHUB_BASE_URL` to that environment's trusted URL.
+
+Supply a stable `PROVISION_ID` from your job record. Save it **before** the first attempt
+and use a new value for each intended key. Use 1–128 ASCII letters, digits, periods, underscores, colons or hyphens.
+
+```bash
+: "${PROVISION_ID:?Set a unique ID for this provisioning operation}"
+akool-mh status --json
+akool-mh keys options --json
+akool-mh keys create --name render --request-id "$PROVISION_ID" --non-interactive --json
+akool-mh keys list --skip 0 --limit 20 --json
+```
+
+Use the returned `uuid` for subsequent commands. The default response contains metadata
+only. If the response is lost, repeat the same ID and payload. A replay returns the same
+UUID with `replayed: true` and leaves the selected key unchanged. A different payload
+with the same ID returns 409. Reusing the ID of a deleted key returns 410.
+
+To export a business key for another service, add `--out NEW_FILE` **on the first
+creation**. The CLI creates a new private file with mode `0600` and refuses to overwrite
+an existing path. A replay cannot reveal the secret again. If the export is interrupted,
+check for an empty file and inspect the key by UUID before deciding whether to replace it.
+
+The default limit is **10 undeleted business keys** per account. It can be configured
+per account. Disabled and expired keys count toward the limit. Deleting a key frees a slot.
+There is no lifetime creation limit. Check `capacity.limit`, `used` and `remaining` in
+`akool-mh status --json` before a batch.
+
+### Set policy and manage existing keys
+
+Get valid model IDs and pool codes from `akool-mh keys options --json`. Save only
+the fields you want to change in `policy.json`. This example sets the requests per
+minute and the monthly call limit while clearing the expiration date.
+
+```json
+{"rate_limit_per_minute":60,"monthly_quota":500,"expires_at":null}
+```
+
+```bash
+akool-mh keys show KEY_UUID --json
+akool-mh keys update KEY_UUID --policy-file policy.json --json
+akool-mh keys rename KEY_UUID --name render-worker --json
+```
+
+| Policy field | Meaning |
+| --- | --- |
+| `allowed_models` | Array of permitted model IDs within the account's access. |
+| `allowed_ips` | Array of allowed client IP addresses. Check the actual outbound IP before restricting access. |
+| `pool_code` | Resource pool for future tasks. Choose a pool compatible with the selected models. Conflicting routing or incomplete historical records can block a change. |
+| `rate_limit_per_minute` | Requests per minute for this key. |
+| `monthly_quota` | Monthly call limit. Changing it preserves existing usage. Set to `null` to clear it. |
+| `expires_at` | Timestamp with a time zone, such as `2030-01-01T00:00:00Z`. Set to `null` to remove expiration. |
+
+`keys create` also accepts `--policy-file`. An update preserves omitted fields.
+`keys disable KEY_UUID` pauses access for every caller. Use `keys enable KEY_UUID` to
+resume. Only run `akool-mh keys delete KEY_UUID --yes` when you intend to permanently
+revoke the business key.
+
+### Run with a business key alone
+
+For an existing key, use the hidden terminal prompt with `akool-mh login --api-key`.
+In a worker, inject `AKOOL_MODELHUB_API_KEY` from your secret store. This variable takes
+precedence for task calls. Unset it before using `keys use`, `keys create --use` or
+`--key-uuid`. Also remove any management credential from worker environments.
+
+Use known inputs with a task-only key. The following example submits a **billable** task.
+Replace the sample model and file with valid inputs. Save the returned `task_uuid`.
+
+```bash
+akool-mh run example/video-generator --input-file input.json --json
+akool-mh result TASK_UUID --json
+akool-mh history --limit 10 --json
+```
+
+You can also pass `--prompt` or `-i KEY=VALUE`. Dynamic model flags, model-specific
+help, discovery and pricing require management access with a selected business key or
+a legacy key with the appropriate permissions.
 
 ## Walkthrough
 
@@ -135,74 +218,31 @@ provided environment variables remain under the caller's control.
 > Outputs labeled **excerpt** show selected fields. Your actual response may contain more
 > fields; model inputs, prices and output URLs depend on your model and account.
 
-### 1. Log in
+### 1. Verify your connection
 
-Run `akool-mh login` to open the account authorization page. Approve access to all
-business keys and the account balance. Use `akool-mh keys list` and
-`akool-mh keys use UUID` to select a business key. A new account can create one
-directly with `akool-mh keys create --name render --use`.
-
-To sign in with an existing business key instead, use the private terminal prompt.
+This walkthrough assumes [management access and a selected business key](#get-started-in-a-browser).
+If you have only a task-only credential, use [the business key workflow](#run-with-a-business-key-alone).
 
 ```bash
-akool-mh login --api-key
+akool-mh status --json
 ```
 
-**Example interaction** — key entry is hidden:
-
-```text
-Model Hub API key:
-{
-  "authenticated": true,
-  "base_url": "https://maas.akool.com/api/v1",
-  "config_path": "/Users/alex/.akool/modelhub/config.json",
-  "environment_override": false
-}
-```
-
-`login --api-key` validates the business key before saving it. The default
-base URL is `https://maas.akool.com`; the CLI appends `/api/v1` automatically and reports
-the resolved API root in its output. Main-site AKOOL Client ID / Client Secret credentials
-are separate.
-
-<details>
-<summary><strong>Check your connection or use another API root</strong></summary>
-
-```bash
-akool-mh status
-```
-
-**Example output (excerpt):**
+**Example management session (excerpt)**
 
 ```json
 {
   "authenticated": true,
+  "credential_source": "browser",
   "base_url": "https://maas.akool.com/api/v1",
-  "credential_source": "local_config"
+  "capacity": {"limit": 10, "used": 1, "remaining": 9}
 }
 ```
 
-`status` does not create a generation task. For FAT, use:
-
-```bash
-akool-mh login --base-url https://maas-fat.akool.io
-akool-mh status
-```
-
-Approve the connection on the FAT site. The CLI resolves the address to
-`https://maas-fat.akool.io/api/v1`. In v0.2.1+, domain-only URLs, gateway prefixes such
-as `https://landing-fat.akool.io/interface/maas-backend`, and complete API roots ending
-in `/api/v1` all work; the suffix is never added twice. The base URL is saved after a
-successful login, so it need not be repeated on subsequent commands.
-
-**Service readiness:** a valid key and a working login do not guarantee that every
-backend capability is deployed. The service must expose `/api/v1/client/capabilities`
-and `/api/v1/client/models` for the model workflow. If these return 404, the operator
-needs to deploy the matching backend or fix routing. A non-JSON response usually means
-the request reached a web page rather than the API; changing or repasting the key will
-not fix that routing problem.
-
-</details>
+The default URL is `https://maas.akool.com`. For FAT, run
+`akool-mh login --base-url https://maas-fat.akool.io` and approve the connection on
+the FAT site. Select a business key in that environment. The CLI appends `/api/v1` once
+and remembers the browser session's API root. Use management keys only with the gateway
+for which they were issued.
 
 ### 2. Find a model
 
@@ -251,7 +291,7 @@ Model inputs for "example/video-generator":
 ```
 
 This example model accepts `--prompt`, `--duration` and `--aspect_ratio`. Your model's
-options may differ. Model-specific help needs an API key and reads the Schema without
+options may differ. Model-specific help requires model discovery and reads the schema without
 creating a task. `akool-mh run --help` shows generic help offline.
 
 <details>
@@ -448,12 +488,13 @@ akool-mh history --limit 1
   "total": 1,
   "skip": 0,
   "limit": 1,
-  "visibility": "account"
+  "visibility": "api_key"
 }
 ```
 
-History belongs to the account and includes tasks across its keys. Use the listed task IDs
-with `result`; add `--model example/video-generator` to filter this model's history.
+For a management session or a task-only business key, history is scoped to the business key used.
+Legacy credentials may return account-wide history. Check `visibility` and query `result`
+with the same business key that submitted the task. Use `--model example/video-generator` to filter.
 
 </details>
 
@@ -536,8 +577,8 @@ argument order. Repeated scalar flags use the last value; repeated array flags c
 
 ## Scripts and JSON output
 
-Supply `AKOOL_MODELHUB_API_KEY` through your CI secret store or environment; interactive
-`login` is unnecessary. Optionally set `AKOOL_MODELHUB_BASE_URL` for another API root.
+For this price preview, use management access and select a key or pass `--key-uuid KEY_UUID`.
+See [script setup](#manage-keys-from-scripts) for unattended authentication.
 
 Add `--json` to get one compact JSON value on stdout:
 
@@ -585,7 +626,7 @@ akool-mh run example/video-generator \
 
 Use your own saved UUID or unique ID of at most 36 characters, not this example's ID.
 If a submission's outcome is unknown, query that original ID with `result` first. If replay
-is needed, keep the **same ID, model and exact input**. A new ID creates a new generation
+is needed, keep the **same business key, ID, model and exact input**. A new ID creates a new generation
 and may incur another charge. Automatic submit retries require backend idempotency.
 
 </details>
@@ -600,7 +641,7 @@ Pass the model's required fields when estimating a price or submitting a task. F
 akool-mh price bytedance/seedance-v1.5-pro/image-to-video-spicy
 ```
 
-**Example output in v0.2.1** — based on this model's FAT Schema, which requires `first_frame`:
+**Example validation output** — based on this model's FAT Schema, which requires `first_frame`:
 
 ```json
 {
@@ -652,8 +693,11 @@ Correct the option to `--duration`. To check valid fields and choices, use
 | `akool-mh: command not found` | Add `~/.local/bin` to PATH; see [Install](#install) |
 | Installer returns a web page | Use the raw GitHub URL above, not a `/blob/` page |
 | `Non-JSON Model Hub response` | Check the resolved API root and gateway routing; HTML is not a key-validation result |
-| `401` / authentication failed | Check the Model Hub API Key, its expiry and the API root |
-| `403` / access denied | Check key permissions and IP restrictions |
+| `401` / authentication failed | Check the gateway and key expiry. Sign in again if the connection was revoked. |
+| `403` / access denied | Check credential type, model access and IP policy. Use management access for balance and key operations. |
+| `409` on key creation | Check the account limit and whether the request ID already belongs to different parameters. |
+| `410` on key creation | The key for this request was deleted. Use a new ID only for an intentional replacement. |
+| No system keyring | Use a trusted secret store to supply the management key on a headless host. |
 | Model missing / `404` | Search with the same key and use the exact returned model ID |
 | Invalid input / `400` / `422` | Check required fields, types and choices in model help or Schema |
 | `429` / rate limited | Respect the response's retry interval |
@@ -679,8 +723,10 @@ Correct the option to `--duration`. To check valid fields and choices, use
 | `--request-timeout SECONDS` | Limit each HTTP operation; default: 90 seconds |
 | `--timeout SECONDS` | Limit waiting with `run --wait` or `result --wait`; default: 600 seconds |
 
-Base URL priority: explicit flag → `AKOOL_MODELHUB_BASE_URL` → saved configuration →
-`https://maas.akool.com`. The CLI resolves the API root by appending `/api/v1` once. The environment API key overrides the locally saved key.
+Browser login uses `--base-url`, then `AKOOL_MODELHUB_BASE_URL`, then the saved browser root,
+then `https://maas.akool.com`. When injecting a management key, explicitly set
+`AKOOL_MODELHUB_BASE_URL` for any non-default gateway. The environment management key
+takes precedence over a browser session.
 Browser session tokens stay in the system keyring. Local settings and any manually entered
 business key use `~/.akool/modelhub/config.json`, separate from the main AKOOL CLI's
 `~/.akool/config.json`. Keep credentials out of prompts, input JSON and issue reports.
@@ -703,14 +749,14 @@ akool-mh upgrade
 {
   "updated": true,
   "path": "/Users/alex/.local/bin/akool-mh",
-  "message": "Installed akool-mh 0.2.1 at /Users/alex/.local/bin/akool-mh"
+  "message": "Installed akool-mh 0.3.0 at /Users/alex/.local/bin/akool-mh"
 }
 ```
 
-Upgrades preserve credentials. Use `akool-mh upgrade --target-version 0.2.1` to select a
+Upgrades preserve credentials. Use `akool-mh upgrade --target-version 0.3.0` to select a
 published version. Python package installations update with pip instead of `upgrade`.
 
-To remove the locally saved API key:
+To end the local session, run the following command.
 
 ```bash
 akool-mh logout
@@ -725,23 +771,35 @@ akool-mh logout
 }
 ```
 
-If `environment_key_present` is `true`, an environment key is still active; unset it
-separately. `logout` keeps your saved API root.
+`logout` revokes the saved browser session for the selected API root and removes the
+locally saved business key. Environment variables remain in your shell. Clear
+`AKOOL_MODELHUB_MANAGE_API_KEY` and `AKOOL_MODELHUB_API_KEY` separately.
+
+To disconnect a single client, remove its connection on the portal's **API Keys** page.
+Resetting or revoking the management key invalidates the previous static credential and
+all management sessions, including MCP connections. Update your secret store and sign in
+again. Existing business keys continue to work under their own policies.
 
 ## Command reference
 
 | Command | Purpose |
 | --- | --- |
-| `login` / `status` / `logout` | Set up, verify or remove local credentials |
+| `login` / `login --api-key` | Approve a browser session or enter an existing business key privately |
+| `status` / `logout` | Verify the active credential or end the local session |
+| `balance` | Read the account balance with management access |
+| `keys options` / `keys list` / `keys show UUID` | Inspect model and pool options, capacity and key details |
+| `keys create` / `keys use UUID` | Provision a business key or select one for subsequent commands |
+| `keys update UUID` / `keys rename UUID` | Change policy or name |
+| `keys enable UUID` / `keys disable UUID` / `keys delete UUID --yes` | Control access or permanently delete a key |
 | `models` | Discover models available to your key |
 | `schema` | Inspect a model's input/output Schema and examples |
 | `price` | Estimate a generation's price without submitting it |
 | `run` | Submit a task; add `--wait` for its result |
 | `result` | Query or wait for an existing task |
-| `history` | List account-level tasks |
+| `history` | List tasks visible to the current business key |
 | `upgrade` | Update the standalone CLI from GitHub Releases |
 
-Every command accepts `--help`. Dynamic model flags and model-specific help require v0.2.0+.
+Every command accepts `--help`. Model-specific help requires model discovery access.
 
 ## Support and development
 
