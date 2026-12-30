@@ -43,7 +43,7 @@ from akool_modelhub_cli.inputs import (
     validate_inputs,
 )
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 MAX_INPUT_BYTES = 1024 * 1024
 
 
