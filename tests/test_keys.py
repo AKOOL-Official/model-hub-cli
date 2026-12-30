@@ -61,6 +61,22 @@ def test_create_no_browser(headless, capsys, tmp_path):
     }
 
 
+def test_pool_is_create_only(headless, tmp_path, capsys):
+    policy = tmp_path / "pool.json"
+    policy.write_text(json.dumps({"pool_code": "second", "monthly_quota": 10}))
+    args = ["--policy-file", str(policy)]
+    assert main.main(["keys", "create", *args, "--request-id", "job-1"]) == 0
+    assert headless[0][2]["json"]["pool_code"] == "second"
+    capsys.readouterr()
+    assert main.main(["keys", "update", "key1", *args]) != 0
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == "invalid_arguments" and "pool_code" in error["message"]
+    assert len(headless) == 1
+    policy.write_text('{"monthly_quota":20}')
+    assert main.main(["keys", "update", "key1", *args]) == 0
+    assert headless[1][2]["json"] == {"monthly_quota": 20}
+
+
 def test_confirm_write_and_no_override(headless, monkeypatch, tmp_path):
     assert main.main(["keys", "delete", "key1"]) != 0
     assert main.main(["keys", "create", "--non-interactive"]) != 0

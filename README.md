@@ -177,7 +177,7 @@ akool-mh keys rename KEY_UUID --name render-worker --json
 | --- | --- |
 | `allowed_models` | Array of permitted model IDs within the account's access. |
 | `allowed_ips` | Array of allowed client IP addresses. Check the actual outbound IP before restricting access. |
-| `pool_code` | Resource pool for future tasks. Choose a pool compatible with the selected models. Conflicting routing or incomplete historical records can block a change. |
+| `pool_code` | Creation only. Choose a pool compatible with the selected models. Create another key to use a different pool. |
 | `rate_limit_per_minute` | Requests per minute for this key. |
 | `monthly_quota` | Monthly call limit. Changing it preserves existing usage. Set to `null` to clear it. |
 | `expires_at` | Timestamp with a time zone, such as `2030-01-01T00:00:00Z`. Set to `null` to remove expiration. |

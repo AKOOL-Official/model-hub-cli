@@ -32,9 +32,9 @@ akool-mh keys create --name render --request-id "${PROVISION_ID:?}" --non-intera
 
 - Creation returns metadata by default. Add `--out NEW_FILE` on the first attempt
   to export a business key once. A replay returns the same UUID without the secret.
-- Use `keys options` to inspect available models and pools. Set model and IP access,
-  resource pool, RPM, monthly call limit and expiration with `--policy-file` on
-  `keys create` or `keys update KEY_UUID`.
+- Use `keys options` to inspect available models and pools. Only `keys create` accepts
+  `pool_code`. Set model and IP access, RPM, monthly call limit and expiration with
+  `--policy-file` on `keys create` or `keys update KEY_UUID`.
 - Use `keys show`, `keys rename`, `keys enable`, `keys disable` and `keys delete` to manage existing keys.
   The default account limit is 10 undeleted business keys. Disabled and expired keys
   count toward it. Deletion frees a slot. There is no cumulative creation limit.

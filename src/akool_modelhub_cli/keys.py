@@ -51,7 +51,9 @@ def register(commands, common):
         p.add_argument("--non-interactive", action="store_true")
         if name in ("create", "update"):
             p.add_argument(
-                "--policy-file", type=Path, help="JSON file containing business key policies"
+                "--policy-file",
+                type=Path,
+                help="Business key policy JSON (pool_code is only allowed at creation)",
             )
         if name == "create":
             p.add_argument("--name")
@@ -158,6 +160,8 @@ def policy(args):
     data = json.loads(args.policy_file.read_text()) if args.policy_file else {}
     if not isinstance(data, dict) or data.keys() - POLICY:
         raise UsageError("Invalid business key policy fields")
+    if args.action == "update" and "pool_code" in data:
+        raise UsageError("pool_code can only be specified when creating a business key")
     return data
 
 
